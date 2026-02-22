@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Ambulance Multi-Route Finder (A*)</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+    <style>
+        body { text-align:center; font-family:Arial; }
+        #map { height:520px; width:90%; margin:auto; margin-top:20px; }
+        select, button {
+            padding:8px 15px;
+            margin:5px;
+            background:darkred;
+            color:white;
+            border:none;
+            border-radius:5px;
+            cursor:pointer;
+        }
+        #result { margin-top:10px; font-weight:bold; }
+    </style>
+</head>
+<body>
+
+<h2>🚑 Ambulance Shortest & Least Traffic Route (A*)</h2>
+
+<label>Start Location:</label>
+<select id="start">
+    <option value="A">A - Hospital</option>
+    <option value="B">B</option>
+    <option value="C">C</option>
+</select>
+
+<button onclick="runAStar()">Find Best Route to D</button>
+
+<div id="result"></div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+
+// Initialize Map
+var map = L.map('map').setView([8.5241, 76.9366], 14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png')
+.addTo(map);
+
+// Node Coordinates
+var nodes = {
+    A: [8.5241, 76.9366],
+    B: [8.5285, 76.9300],
+    C: [8.5315, 76.9450],
+    D: [8.5350, 76.9500]   // Destination
+};
+
+// Add Markers
+for (let key in nodes) {
+    L.marker(nodes[key]).addTo(map).bindPopup(key);
+}
+
+// Fully Connected Base Travel Time (minutes)
+var baseGraph = {
+    A: { B: 4, C: 6, D: 15 },
+    B: { A: 4, C: 5, D: 7 },
+    C: { A: 6, B: 5, D: 3 },
+    D: { A: 15, B: 7, C: 3 }
+};
+
+// Traffic Penalties (extra minutes)
+var trafficPenalty = {
+    "A-D": 10,   // heavy traffic direct road
+    "B-D": 5     // moderate traffic
+};
+
+// Draw All Roads
+for (let from in baseGraph) {
+    for (let to in baseGraph[from]) {
+        if (from < to) {
+            let color = "gray";
+            let key1 = from + "-" + to;
+            let key2 = to + "-" + from;
+
+            if (trafficPenalty[key1] || trafficPenalty[key2])
+                color = "red";
+
+            L.polyline([nodes[from], nodes[to]],
+                {color: color, weight: 5}
+            ).addTo(map);
+        }
+    }
+}
+
+// Heuristic (estimated time to D)
+var heuristic = {
+    A: 8,
+    B: 5,
+    C: 2,
+    D: 0
+};
+
+var routeLine;
+
+function getTime(from, to) {
+    let base = baseGraph[from][to];
+    let key1 = from + "-" + to;
+    let key2 = to + "-" + from;
+
+    if (trafficPenalty[key1]) return base + trafficPenalty[key1];
+    if (trafficPenalty[key2]) return base + trafficPenalty[key2];
+
+    return base;
+}
+
+function runAStar() {
+
+    if (routeLine) map.removeLayer(routeLine);
+
+    let start = document.getElementById("start").value;
+    let goal = "D";
+
+    let openSet = [start];
+    let cameFrom = {};
+    let gScore = {A:Infinity,B:Infinity,C:Infinity,D:Infinity};
+    let fScore = {A:Infinity,B:Infinity,C:Infinity,D:Infinity};
+
+    gScore[start] = 0;
+    fScore[start] = heuristic[start];
+
+    while (openSet.length > 0) {
+
+        let current = openSet.reduce((a,b)=>
+            fScore[a] < fScore[b] ? a : b
+        );
+
+        if (current === goal) {
+
+            let path = [current];
+            while (cameFrom[current]) {
+                current = cameFrom[current];
+                path.unshift(current);
+            }
+
+            let coords = path.map(n => nodes[n]);
+
+            routeLine = L.polyline(coords, {
+                color:'blue',
+                weight:7
+            }).addTo(map);
+
+            document.getElementById("result").innerHTML =
+                "🚑 Best Route: " + path.join(" ➜ ") +
+                "<br>Total Travel Time: " + gScore[goal] + " minutes";
+
+            return;
+        }
+
+        openSet = openSet.filter(n => n !== current);
+
+        for (let neighbor in baseGraph[current]) {
+
+            let time = getTime(current, neighbor);
+            let tempG = gScore[current] + time;
+
+            if (tempG < gScore[neighbor]) {
+                cameFrom[neighbor] = current;
+                gScore[neighbor] = tempG;
+                fScore[neighbor] = tempG + heuristic[neighbor];
+
+                if (!openSet.includes(neighbor))
+                    openSet.push(neighbor);
+            }
+        }
+    }
+}
+
+</script>
+
+</body>
+</html>
